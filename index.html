@@ -3,20 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0b1120">
 <title>📚 Расписание 7 «Д»</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body {
     font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
     background:#0b1120; color:#e2e8f0; min-height:100vh; padding:16px;
+    max-width:520px; margin:0 auto;
   }
-  .header { text-align:center; padding:10px 0 18px; }
+  .header { text-align:center; padding:10px 0 14px; }
   .header h1 { font-size:1.5rem; color:#facc15; }
   .header .clock { font-size:2.6rem; font-weight:700; letter-spacing:2px; }
   .header .date { color:#94a3b8; font-size:.95rem; }
+  .weekend-count { text-align:center; color:#4ade80; font-size:.85rem; margin-top:4px; font-weight:600; }
 
   .now-card {
-    border-radius:16px; padding:16px; margin-bottom:16px;
+    border-radius:16px; padding:16px; margin-bottom:14px;
     background:rgba(56,189,248,.12); border:1px solid rgba(56,189,248,.35);
   }
   .now-card .lbl { font-size:.75rem; text-transform:uppercase; letter-spacing:1px; opacity:.85; }
@@ -25,7 +28,7 @@
   .now-card .when { color:#94a3b8; font-size:.85rem; margin-top:2px; }
 
   .day-card {
-    background:#111a2e; border-radius:14px; margin-bottom:12px; overflow:hidden;
+    background:#111a2e; border-radius:14px; margin-bottom:10px; overflow:hidden;
     border:1px solid #1e293b;
   }
   .day-card.today { border-color:#38bdf8; box-shadow:0 0 18px rgba(56,189,248,.15); }
@@ -46,11 +49,24 @@
   .lesson .dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
   .lesson .name { font-weight:600; font-size:.95rem; }
   .lesson .now-mark { margin-left:auto; font-size:.7rem; color:#facc15; }
-  .weekend {
-    text-align:center; padding:60px 20px;
+
+  .card { background:#111a2e; border:1px solid #1e293b; border-radius:14px; padding:14px; margin-bottom:12px; }
+  .card h2 { font-size:.85rem; color:#38bdf8; text-transform:uppercase; letter-spacing:1px; margin-bottom:10px; }
+  .bells { width:100%; border-collapse:collapse; font-size:.88rem; }
+  .bells td { padding:5px 4px; border-bottom:1px solid #1e293b; }
+  .bells td:first-child { color:#64748b; font-variant-numeric:tabular-nums; width:110px; }
+  .bells tr:last-child td { border-bottom:none; }
+
+  #hwInput {
+    width:100%; min-height:110px; resize:vertical;
+    background:#0f172a; border:1px solid #334155; border-radius:10px;
+    color:#e2e8f0; padding:10px; font-size:.95rem; font-family:inherit;
+    outline:none;
   }
-  .weekend .big { font-size:2.2rem; color:#facc15; margin-bottom:10px; }
-  .hint { text-align:center; color:#475569; font-size:.75rem; margin-top:14px; }
+  #hwInput:focus { border-color:#38bdf8; }
+  .hw-saved { font-size:.72rem; color:#4ade80; margin-top:6px; min-height:1em; }
+
+  .footer { text-align:center; color:#334155; font-size:.72rem; margin:16px 0 8px; }
 </style>
 </head>
 <body>
@@ -59,11 +75,26 @@
   <h1>📚 7 «Д» · 1 четверть</h1>
   <div class="clock" id="clock">--:--:--</div>
   <div class="date" id="dateStr"></div>
+  <div class="weekend-count" id="weekendCount"></div>
 </div>
 
 <div id="nowCard"></div>
 <div id="days"></div>
-<div class="hint">Нажми на день, чтобы развернуть расписание</div>
+
+<!-- 🔔 Полное расписание звонков -->
+<div class="card">
+  <h2>🔔 Звонки (перемены)</h2>
+  <table class="bells" id="bellsTable"></table>
+</div>
+
+<!-- 📝 Домашка — заметки сохраняются на устройстве -->
+<div class="card">
+  <h2>📝 Домашка / заметки</h2>
+  <textarea id="hwInput" placeholder="Напиши домашку сюда… она сохранится на этом устройстве 😉"></textarea>
+  <div class="hw-saved" id="hwSaved"></div>
+</div>
+
+<div class="footer">7 «Д» · учебный год 2026/27 · made with ❤️</div>
 
 <script>
 // ["начало","конец","предмет","смайл","цвет"]
@@ -111,6 +142,19 @@ const SCHEDULE = [
 ];
 const DAYS_RU = ["Воскресенье","Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
 
+function bells(){
+  const out = [];
+  for (let i = 0; i < SCHEDULE[0].lessons.length; i++) {
+    const s = SCHEDULE[0].lessons[i][0], e = SCHEDULE[0].lessons[i][1];
+    out.push([s, e, "урок " + (i+1)]);
+    if (i < SCHEDULE[0].lessons.length - 1) {
+      const n = SCHEDULE[0].lessons[i+1][0];
+      out.push([e, n, "перемена"]);
+    }
+  }
+  return out;
+}
+
 function toMin(t){ const p=t.split(":").map(Number); return p[0]*60+p[1]; }
 function fmt(sec){
   const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
@@ -125,7 +169,8 @@ function soft(hex,a){
 const now = new Date();
 const dow = now.getDay();
 
-// ── Карточка «сейчас» ──
+function secToday(d){ return d.getHours()*3600 + d.getMinutes()*60 + d.getSeconds(); }
+
 function renderNow(){
   const el = document.getElementById("nowCard");
   if(dow===0 || dow===6){
@@ -135,7 +180,7 @@ function renderNow(){
     return;
   }
   const lessons = SCHEDULE[dow-1].lessons;
-  const secNow = now.getHours()*3600 + now.getMinutes()*60 + now.getSeconds();
+  const secNow = secToday(now);
   let cur=-1, next=-1;
   lessons.forEach((l,i)=>{
     const s=toMin(l[0])*60, e=toMin(l[1])*60;
@@ -165,17 +210,15 @@ function renderNow(){
   el.innerHTML = html;
 }
 
-// ── Карточки дней ──
 function renderDays(){
   const wrap = document.getElementById("days");
   if(dow===0||dow===6){
-    wrap.innerHTML = `<div class="weekend"><div class="big">🎉</div>
-      <div style="font-size:1.2rem">Сегодня ${DAYS_RU[dow].toLowerCase()} — отдыхай!</div></div>`;
+    wrap.innerHTML = "";
     return;
   }
   wrap.innerHTML = SCHEDULE.map((d,i)=>{
     const isToday = (i===dow-1);
-    const secNow = now.getHours()*3600 + now.getMinutes()*60;
+    const secNow = secToday(now);
     const rows = d.lessons.map(l=>{
       const isNow = isToday && secNow>=toMin(l[0])*60 && secNow<toMin(l[1])*60;
       return `<div class="lesson ${isNow?"now":""}">
@@ -191,7 +234,36 @@ function renderDays(){
   }).join("");
 }
 
-// ── Часы и автообновление ──
+function renderBells(){
+  document.getElementById("bellsTable").innerHTML = bells().map(b=>
+    `<tr><td>${b[0]}–${b[1]}</td><td>${b[2]==="перемена"?"☕":"🔔"} ${b[2]}</td></tr>`
+  ).join("");
+}
+
+function renderWeekendCount(){
+  const el = document.getElementById("weekendCount");
+  if (dow===0||dow===6){ el.textContent=""; return; }
+  const target = new Date(now);
+  const add = (6 - dow);
+  target.setDate(now.getDate()+add); target.setHours(0,0,0,0);
+  let diff = Math.floor((target - now)/1000);
+  const d = Math.floor(diff/86400); diff%=86400;
+  const h = Math.floor(diff/3600);
+  el.textContent = `🌴 До выходных: ${d} дн ${h} ч`;
+}
+
+const hwInput = document.getElementById("hwInput");
+const hwSaved = document.getElementById("hwSaved");
+hwInput.value = localStorage.getItem("hw7d") || "";
+let hwTimer;
+hwInput.addEventListener("input", ()=>{
+  clearTimeout(hwTimer);
+  hwTimer = setTimeout(()=>{
+    localStorage.setItem("hw7d", hwInput.value);
+    hwSaved.textContent = "✅ Сохранено " + new Date().toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
+  }, 400);
+});
+
 function tick(){
   const n = new Date();
   document.getElementById("clock").textContent =
@@ -201,8 +273,10 @@ function tick(){
   renderNow();
 }
 renderDays();
+renderBells();
+renderWeekendCount();
 tick();
-setInterval(tick, 1000); // ⏱ живой таймер — в браузере работает всегда!
+setInterval(tick, 1000);
 </script>
 </body>
 </html>
